@@ -1,103 +1,167 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useState } from "react";
+import Login from "@/components/Login";
+import SignUp from "@/components/SignUp";
+import { supabase } from "@/lib/supabase-auth0-client";
+import { Container, Button, Tabs, Tab, Modal, Form } from "react-bootstrap";
+
+import "bootstrap/dist/css/bootstrap.min.css";
+import { Toast } from "react-bootstrap";
+import { useRouter } from "next/navigation";
+import { ID } from "yjs";
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [userId, setUserId] = useState<string | null>(null);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  useEffect(() => {
+    const userIdFromStorage = localStorage.getItem("userId");
+    setUserId(userIdFromStorage);
+  }, []);
+
+  return userId ? <Conversations userId={userId} /> : <Auth />;
+}
+
+export function Conversations({ userId }: any) {
+  const router = useRouter();
+  const [conversations, setConversations] = useState<any>([]);
+  const [loading, setLoading] = useState(true);
+  const [createConversation, setCreateConversation] = useState<boolean>(false);
+  const [title, setTitle] = useState<string>();
+
+  const [showToast, setShowToast] = useState(false);
+  const [toastMessage, setToastMessage] = useState("");
+
+  useEffect(() => {
+    async function fetchConversations() {
+      try {
+        const { data, error } = await supabase
+          .from("conversations")
+          .select("*")
+          .eq("user_id", userId);
+
+        if (error) throw error;
+        setConversations(data || []);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchConversations();
+  }, [userId]);
+
+  const handleLogout = () => {
+    localStorage.removeItem("userId");
+    window.location.reload();
+  };
+
+  const handleConversationCreation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      // Insert conversation and check foreign key constraint for user_id
+      const { data: userExists } = await supabase
+        .from("users")
+        .select("id")
+        .eq("id", userId)
+        .single();
+
+      if (!userExists) throw new Error("Invalid user reference.");
+      console.log(userExists.id);
+
+      const { data, error } = await supabase
+        .from("conversations")
+        .insert([{ user_id: userExists.id, title }])
+        .select("id");
+
+      router.push(`/conversation/${data?.[0]?.id}`);
+
+      if (error) {
+        setToastMessage("Failed to create conversation.");
+        setShowToast(true);
+        console.error(error);
+      } else {
+        setToastMessage("Conversation created successfully!");
+        setShowToast(true);
+        setCreateConversation(false);
+        // Optionally refresh conversations
+        setConversations((prev: any) => [...prev, ...(data || [])]);
+      }
+    } catch (e) {
+      setToastMessage("Error occurred.");
+      setShowToast(true);
+      console.error(e);
+    }
+  };
+
+  if (createConversation) {
+    return (
+      <Container>
+        <Form onSubmit={handleConversationCreation}>
+          <Form.Control
+            value={title}
+            placeholder="Enter title for your conversation"
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <button type="submit">Create Conversation</button>
+        </Form>
+        <Toast
+          show={showToast}
+          onClose={() => setShowToast(false)}
+          delay={3000}
+          autohide
+          style={{ position: "fixed", top: 20, right: 20, minWidth: 200 }}
+        >
+          <Toast.Body>{toastMessage}</Toast.Body>
+        </Toast>
+      </Container>
+    );
+  }
+
+  return (
+    <Container className="mt-4">
+      <div className="d-flex justify-content-between align-items-center mb-4">
+        <h3>Your Conversations</h3>
+        <Button variant="outline-danger" onClick={handleLogout} size="sm">
+          Logout
+        </Button>
+      </div>
+
+      {loading ? (
+        <p>Loading conversations...</p>
+      ) : conversations.length > 0 ? (
+        <div className="conversation-list">
+          {conversations.map((conv: any) => (
+            <div key={conv.id} className="p-3 mb-2 border rounded">
+              {conv.title || "Untitled Conversation"}
+            </div>
+          ))}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+      ) : (
+        <p>No conversations found. Start chatting to create one!</p>
+      )}
+      <button
+        className="p-2 border border-black rounded-full"
+        onClick={() => setCreateConversation(true)}
+      >
+        +
+      </button>
+    </Container>
+  );
+}
+
+export function Auth() {
+  return (
+    <Container className="mt-5 pt-3">
+      <h2 className="text-center mb-4">Welcome</h2>
+      <Tabs defaultActiveKey="login" className="mb-4">
+        <Tab eventKey="login" title="Login">
+          <Login />
+        </Tab>
+        <Tab eventKey="signup" title="Sign Up">
+          <SignUp />
+        </Tab>
+      </Tabs>
+    </Container>
   );
 }
